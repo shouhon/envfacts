@@ -10,8 +10,8 @@ WindowsにGitを複数の方法で入れていると、どの `git.exe` がPATH�
 
 ```mermaid
 flowchart TD
-    situation["複数の git.exe のうち<br/>どれが優先されるか知りたい"] --> action["envfacts で git を PATH から探す"]
-    action --> result["見つかった候補のパスと<br/>優先順位が分かる"]
+    situation["複数の git.exe<br/>どれが優先？"] --> action["envfacts で<br/>git を検索"]
+    action --> result["候補のパスと<br/>優先順位を確認"]
 ```
 
 ## 主な機能
