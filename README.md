@@ -6,7 +6,7 @@ Windowsに導入されたCLIと、PATHから見つかる実行ファイルを整
 
 ## 利用場面と得られる結果
 
-WindowsにGitを複数の方法で入れていると、どの `git.exe` がPATH上で優先されるか分かりにくくなります。`envfacts scan --path-only --command git` を使うと、Gitを起動せずに、PATHで見つかった候補のパスと優先順位を確認できます。
+たとえば、Gitを複数の方法でインストールすると、PATH上のどの `git.exe` が優先されるか分かりにくくなります。`envfacts scan --path-only --command git` を実行すると、Gitを起動せずに、候補のパスと優先順位を確認できます。
 
 ```mermaid
 flowchart TD
