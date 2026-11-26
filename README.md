@@ -4,6 +4,16 @@ Windowsに導入されたCLIと、PATHから見つかる実行ファイルを整
 
 対象CLIを起動せず、保存済みの導入情報とファイルの存在から確認できる事実を報告します。導入済み・PATHから発見済み・起動確認済みを区別し、分からない情報は未確認として扱います。
 
+## 利用場面と得られる結果
+
+WindowsにGitを複数の方法で入れていると、どの `git.exe` がPATH上で優先されるか分かりにくくなります。`envfacts scan --path-only --command git` を使うと、Gitを起動せずに、PATHで見つかった候補のパスと優先順位を確認できます。
+
+```mermaid
+flowchart TD
+    situation["複数の git.exe のうち<br/>どれが優先されるか知りたい"] --> action["envfacts で git を PATH から探す"]
+    action --> result["見つかった候補のパスと<br/>優先順位が分かる"]
+```
+
 ## 主な機能
 
 - Scoopの利用者単位・全利用者共通の導入情報から、パッケージ名、導入版、公開コマンドを収集
