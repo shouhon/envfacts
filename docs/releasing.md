@@ -110,6 +110,12 @@ gh release create "v$version" `
 3. READMEのReleaseリンクと、配布定義にあるZIPのURLへアクセスできる。
 4. 利用者の許可した検証用Scoop環境で導入・`--version`・更新・削除を確認する。既存のScoop環境を無断で書き換えない。
 
+上記 1〜2 と展開済み `envfacts.exe` の基本動作（`--version`・`--help`・`scan --path-only`→`diff`）および `main` の `bucket/envfacts.json` 照合は、次の読み取り専用スクリプトでまとめて確認できます（一時ファイルは `.cache/` 配下で処理後に自動削除されます）。
+
+```powershell
+pwsh -NoProfile -File ./scripts/verify-release.ps1
+```
+
 Scoopを使った実際の導入と、配布定義・ZIPを手元で確認したことは区別して報告します。
 
 ## 旧版へ戻す方法
