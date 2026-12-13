@@ -75,8 +75,9 @@ func (s *scanner) resolve(names []string) {
 		c := Command{Name: name, Status: "not_found", Candidates: []Candidate{}, PackageIDs: []string{}, VersionReason: "PATHから実行ファイルを確認できませんでした。", InvocationStatus: "not_tested"}
 		commandName := name
 		ext := strings.ToLower(filepath.Ext(name))
+		explicitExtIndex := slices.Index(extensions, ext)
 		fileNames := []string{}
-		if slices.Contains(extensions, ext) {
+		if explicitExtIndex >= 0 {
 			fileNames = append(fileNames, name)
 			commandName = strings.TrimSuffix(name, ext)
 		} else {
@@ -97,10 +98,11 @@ func (s *scanner) resolve(names []string) {
 					continue
 				}
 				path := filepath.Join(directory.coverage.Path, actualName)
-				candidate := Candidate{Path: path, Priority: len(c.Candidates) + 1, PathPriority: directory.coverage.Priority, ExtensionPriority: ei + 1, Resolution: "unknown", PackageIDs: []string{}}
-				if len(fileNames) == 1 {
-					candidate.ExtensionPriority = slices.Index(extensions, ext) + 1
+				extensionPriority := ei + 1
+				if explicitExtIndex >= 0 {
+					extensionPriority = explicitExtIndex + 1
 				}
+				candidate := Candidate{Path: path, Priority: len(c.Candidates) + 1, PathPriority: directory.coverage.Priority, ExtensionPriority: extensionPriority, Resolution: "unknown", PackageIDs: []string{}}
 				s.resolveCandidate(&candidate, commandName)
 				c.Candidates = append(c.Candidates, candidate)
 			}

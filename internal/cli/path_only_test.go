@@ -89,3 +89,51 @@ func TestPathOnlyRequiresExplicitNames(t *testing.T) {
 		}
 	}
 }
+
+func TestPathOnlyEmptyPathExtRecordIsComparable(t *testing.T) {
+	base := setupSummaryScan(t)
+	if err := os.WriteFile(filepath.Join(base, "日本語 CLI", "sample.ps1"), []byte("throw '実行禁止'"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATHEXT", "")
+
+	pathOnlyOutput := filepath.Join(base, "empty-pathext-path-only.json")
+	var stdout, stderr bytes.Buffer
+	if code := cli.Run([]string{"scan", "--path-only", "--command", "sample", "--output", pathOnlyOutput, "--json"}, &stdout, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("PATHEXT空での限定調査に失敗しました: code=%d err=%s", code, stderr.String())
+	}
+	var report scan.Report
+	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(report.Coverage.Extensions, []string{".ps1"}) || len(report.Commands) != 1 || len(report.Commands[0].Candidates) != 1 || report.Commands[0].Candidates[0].ExtensionPriority != 1 {
+		t.Fatalf("PATHEXT空の拡張子優先順位が不正です: %+v", report)
+	}
+	stdout.Reset()
+	if code := cli.Run([]string{"diff", "--before", pathOnlyOutput, "--after", pathOnlyOutput, "--json"}, &stdout, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("PATHEXT空の限定記録の比較に失敗しました: code=%d err=%s", code, stderr.String())
+	}
+	if result := decodeDiff(t, stdout.Bytes()); result.Status != "unchanged" || len(result.Issues) != 0 {
+		t.Fatalf("同一記録の比較結果が不正です: %+v", result)
+	}
+
+	fullOutput := filepath.Join(base, "empty-pathext-full.json")
+	stdout.Reset()
+	stderr.Reset()
+	if code := cli.Run([]string{"scan", "--command", "sample", "--output", fullOutput, "--json"}, &stdout, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("PATHEXT空での全体調査に失敗しました: code=%d err=%s", code, stderr.String())
+	}
+	fullReport := decodeReport(t, stdout.Bytes())
+	if len(fullReport.Commands) != 1 || len(fullReport.Commands[0].Candidates) != 1 || fullReport.Commands[0].Candidates[0].ExtensionPriority != 1 {
+		t.Fatalf("全体調査の拡張子優先順位が不正です: %+v", fullReport)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	_ = cli.Run([]string{"diff", "--before", fullOutput, "--after", fullOutput, "--json"}, &stdout, &stderr)
+	fullDiff := decodeDiff(t, stdout.Bytes())
+	for _, issue := range fullDiff.Issues {
+		if issue.Code == "invalid_record" {
+			t.Fatalf("PATHEXT空の全体記録が不正扱いになりました: %+v", fullDiff.Issues)
+		}
+	}
+}

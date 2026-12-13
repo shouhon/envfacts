@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -253,6 +253,17 @@ try {
         Assert-Condition (@($pathPriority.Json.changes | Where-Object kind -CEQ 'priority_changed').Count -gt 0 -and @($pathPriority.Json.changes | Where-Object kind -CEQ 'actual_path_changed').Count -eq 0) '限定したPATHの優先順と対象外の実体比較を区別できません。'
     }
     finally { $processEnvironment.PATH = $pathOriginal }
+    $pathextOriginal = $processEnvironment.PATHEXT
+    Write-Fixture (Join-Path $external 'sample.ps1') ('throw "実行禁止"')
+    $processEnvironment.PATHEXT = ''
+    try {
+        $emptyPathExtRecord = Join-Path $records 'PATHEXT空の限定記録.json'
+        $emptyPathExt = Invoke-Product @('scan', '--path-only', '--command', 'sample', '--json', '--output', $emptyPathExtRecord) 0 'complete' $emptyPathExtRecord
+        Assert-Condition ($emptyPathExt.Json.coverage.extensions.Count -eq 1 -and $emptyPathExt.Json.coverage.extensions[0] -ceq '.ps1') 'PATHEXT空時の探索拡張子が不正です。'
+        Assert-Condition ($emptyPathExt.Json.commands[0].candidates.Count -eq 1 -and $emptyPathExt.Json.commands[0].candidates[0].extension_priority -eq 1) 'PATHEXT空時の拡張子優先順位が1ではありません。'
+        $null = Compare-Records $emptyPathExtRecord $emptyPathExtRecord 0 'unchanged'
+    }
+    finally { $processEnvironment.PATHEXT = $pathextOriginal }
     Write-Output 'PATH限定調査: 全候補・優先順位・不足・読取不能・表示・要約・保存・共通範囲の比較を確認しました。'
 
     $missing = Invoke-Product @('scan', '--command', 'missing', '--json') 1 'missing'

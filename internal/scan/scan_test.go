@@ -184,17 +184,51 @@ func TestPowerShellPathAndExtensionOrder(t *testing.T) {
 	if r.ExitCode() != 0 || len(c.Candidates) != 4 {
 		t.Fatal("探索候補が不正です。")
 	}
+	expectedExtPriorities := []int{1, 2, 3, 3}
 	for i, suffix := range []string{"tool.ps1", "tool.CMD", "tool.exe", "tool.exe"} {
-		if !strings.HasSuffix(c.Candidates[i].Path, suffix) || c.Candidates[i].Priority != i+1 {
+		if !strings.HasSuffix(c.Candidates[i].Path, suffix) || c.Candidates[i].Priority != i+1 || c.Candidates[i].ExtensionPriority != expectedExtPriorities[i] {
 			t.Fatal("PATHまたは拡張子の優先順が不正です。")
 		}
 	}
-	if got := command(t, Scan([]string{"tool.exe"}, false), "tool.exe"); len(got.Candidates) != 2 || strings.HasSuffix(*got.PreferredPath, ".ps1") {
+	if got := command(t, Scan([]string{"tool.exe"}, false), "tool.exe"); len(got.Candidates) != 2 || strings.HasSuffix(*got.PreferredPath, ".ps1") || got.Candidates[0].ExtensionPriority != 3 || got.Candidates[1].ExtensionPriority != 3 {
 		t.Fatal("拡張子を指定した探索が不正です。")
 	}
 	t.Setenv("PATH", `~\外部 CLI`)
 	if got := command(t, Scan([]string{"tool"}, false), "tool"); len(got.Candidates) != 3 {
 		t.Fatal("PATHの利用者フォルダー指定を解決していません。")
+	}
+}
+
+func TestSingleExtensionUsesPositiveExtensionPriority(t *testing.T) {
+	for _, pathext := range []string{"", ".PS1", "invalid"} {
+		for _, pathOnly := range []bool{false, true} {
+			name := "PATHEXT=" + pathext
+			if pathOnly {
+				name += "/path_only"
+			}
+			t.Run(name, func(t *testing.T) {
+				_, _, dir := environment(t)
+				write(t, filepath.Join(dir, "sample.ps1"), "throw '実行禁止'")
+				write(t, filepath.Join(dir, "sample.v2.ps1"), "throw '実行禁止'")
+				t.Setenv("PATHEXT", pathext)
+				r := Scan([]string{"sample", "sample.ps1", "sample.v2"}, pathOnly)
+				if !reflect.DeepEqual(r.Coverage.Extensions, []string{".ps1"}) {
+					t.Fatalf("拡張子一覧 = %v、期待値 = [.ps1]", r.Coverage.Extensions)
+				}
+				if pathext != "invalid" && r.ExitCode() != 0 {
+					t.Fatalf("終了コード = %d、問題 = %v", r.ExitCode(), r.Issues)
+				}
+				if pathext == "invalid" && !hasIssue(r, "invalid_pathext") {
+					t.Fatal("未対応のPATHEXTを報告していません。")
+				}
+				for _, target := range []string{"sample", "sample.ps1", "sample.v2"} {
+					c := command(t, r, target)
+					if c.Status != "resolved" || len(c.Candidates) != 1 || c.Candidates[0].ExtensionPriority != 1 {
+						t.Fatalf("%s の候補が不正です: %+v", target, c.Candidates)
+					}
+				}
+			})
+		}
 	}
 }
 
