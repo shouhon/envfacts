@@ -14,7 +14,17 @@
 pwsh -NoProfile -File ./scripts/check.ps1
 ```
 
-検証手順の正本は [scripts/check.ps1](../scripts/check.ps1) です。Release処理の模擬確認、`gofmt -l`、`go vet`、`go test ./...`、ビルド、生成した実行ファイルの `--version` と正本の一致確認、[受入手順](../scripts/acceptance.ps1) を順に実行し、失敗した時点で停止します。整形と静的検査には `testdata/execution-probe/` の受入確認専用コードも含めます。
+LLMから実行するときは、末尾に `-Summary` を付けると成功時の表示を版番号と完了メッセージに絞れます。検査項目は同じです。失敗時は、それまでに保留した詳細とエラーを返すので、原因を読むための再実行は不要です。
+
+修正中は、変更に関係するパッケージだけを先に確認できます。たとえばPATH探索のテストは次のとおりです。
+
+```powershell
+./scripts/go-local.ps1 test ./internal/scan
+```
+
+手元の検証と受入確認は [go-local.ps1](../scripts/go-local.ps1) を通してGoを実行します。ユーザーフォルダーへの書き込みが制限されていても検査できるように、未指定の `GOCACHE`・`GOMODCACHE`・`GOTMPDIR` をそれぞれ `.cache/go-build`・`.cache/go-mod`・`.cache/go-tmp` に設定します。既に指定された環境変数を優先し、Goの終了後は失敗時も元に戻します。GitHub Actionsでは実行環境の設定をそのまま使います。
+
+検証手順の正本は [scripts/check.ps1](../scripts/check.ps1) です。[Goの実行設定と復元の検査](../scripts/test-go-local.ps1)、Release処理の模擬確認、`gofmt -l`、`go vet`、`go test ./...`、ビルド、生成した実行ファイルの `--version` と正本の一致確認、[受入手順](../scripts/acceptance.ps1) を順に実行し、失敗した時点で停止します。整形と静的検査には `testdata/execution-probe/` の受入確認専用コードも含めます。
 
 [Release処理の確認](../scripts/test-release.ps1) は、版番号の判定、公開済みの版の保護、部分失敗からの再開、Scoop配布定義の同期を模擬のGit・GitHub CLIで検査します。実際のGitHubやScoopへは書き込みません。mainへのpushとプルリクエストではGitHub Actionsも同じ必須検査を実行します。版番号を更新したmainへのpushでは配布物作成と自動公開まで進みます。条件と復旧方法は [配布・公開手順](releasing.md) を参照してください。
 
@@ -35,7 +45,7 @@ pwsh -NoProfile -File ./scripts/acceptance.ps1
 ## 実行ファイルの生成
 
 ```powershell
-go build -trimpath -buildvcs=false -o bin/envfacts.exe ./cmd/envfacts
+./scripts/go-local.ps1 build -trimpath -buildvcs=false -o bin/envfacts.exe ./cmd/envfacts
 .\bin\envfacts.exe --help
 .\bin\envfacts.exe --version
 ```

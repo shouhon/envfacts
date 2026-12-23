@@ -142,7 +142,7 @@ try {
     New-Item -ItemType Directory -Path $targets, $records, $external | Out-Null
     Push-Location -LiteralPath $projectRoot
     try {
-        & go build -trimpath -o $probe ./testdata/execution-probe
+        & (Join-Path $PSScriptRoot 'go-local.ps1') build -trimpath -o $probe ./testdata/execution-probe
         if ($LASTEXITCODE -ne 0) { throw '非実行を検査する模擬CLIのビルドに失敗しました。' }
     }
     finally { Pop-Location }
