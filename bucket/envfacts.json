@@ -1,12 +1,12 @@
 {
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "ローカル環境のCLIの導入情報とPATHの名前解決結果を報告",
   "homepage": "https://github.com/shouhon/envfacts",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/shouhon/envfacts/releases/download/v0.5.1/envfacts-0.5.1-windows-amd64.zip",
-      "hash": "1f986a6ea6bd4fbd376080d03dd63100961fc32c9b9532aaccc9623182f0a813"
+      "url": "https://github.com/shouhon/envfacts/releases/download/v0.6.0/envfacts-0.6.0-windows-amd64.zip",
+      "hash": "761683a8ca90a61c6495004d01b3b08fd8253cead150c3ef17b6635154b3cc78"
     }
   },
   "bin": "envfacts.exe"
