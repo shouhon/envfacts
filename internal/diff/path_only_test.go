@@ -151,3 +151,37 @@ func TestPathOnlyKeepsUnavailableCandidateIncomplete(t *testing.T) {
 		t.Fatal("限定した範囲内の候補確認失敗を受理して保持していません。")
 	}
 }
+
+func TestUnknownPriorityRequiresEarlierUnreadPath(t *testing.T) {
+	legacy := pathOnlyFixture(t, fixture(t))
+	legacy.Status, legacy.Coverage.SearchPaths[0].Status = "incomplete", "incomplete"
+	for i := range legacy.Commands {
+		c := &legacy.Commands[i]
+		c.Candidates = c.Candidates[1:]
+		c.Candidates[0].Priority = 1
+		c.PreferredPath = &c.Candidates[0].Path
+	}
+	current := clone(t, legacy)
+	for i := range current.Commands {
+		current.Commands[i].PriorityUnconfirmed = true
+		current.Commands[i].PreferredPath = nil
+	}
+	slices.Reverse(current.Coverage.SearchPaths)
+	got := compare(t, legacy, current)
+	if got.ExitCode() != 2 || !issue(got, "incomplete_record") || issue(got, "invalid_record") || got.Coverage.Common.ResolutionComparable || len(got.Changes) != 0 {
+		t.Fatal("旧記録と未確定の優先順位の比較を誤っています。")
+	}
+	for _, mutate := range []func(*scan.Report){
+		func(r *scan.Report) { r.Status = "complete" },
+		func(r *scan.Report) { r.Coverage.SearchPaths[1].Status = "absent" },
+		func(r *scan.Report) { r.Coverage.SearchPaths[1].Priority = 3 },
+		func(r *scan.Report) { r.Commands[0].PreferredPath = &r.Commands[0].Candidates[0].Path },
+		func(r *scan.Report) { r.Commands[0].PriorityUnconfirmed = false },
+	} {
+		bad := clone(t, current)
+		mutate(&bad)
+		if !issue(compare(t, current, bad), "invalid_record") {
+			t.Fatal("未確定の根拠と優先候補が矛盾する記録を受理しています。")
+		}
+	}
+}

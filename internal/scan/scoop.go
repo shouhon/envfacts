@@ -96,13 +96,13 @@ func (s *scanner) loadPackages(root *Root) {
 	}
 	appsPath := filepath.Join(root.Path, "apps")
 	entries, err := s.readDir(appsPath)
-	if errors.Is(err, fs.ErrNotExist) {
+	if directoryAbsent(err) {
 		root.Status = "absent"
 		return
 	}
 	if err != nil {
 		root.Status = "incomplete"
-		s.report.AddIssue("unreadable_scoop_root", "Scoopの導入済みパッケージを列挙できませんでした。", appsPath)
+		s.report.addPathIssue("unreadable_scoop_root", directoryStage(err), appsPath, err)
 		return
 	}
 	root.Status = "complete"

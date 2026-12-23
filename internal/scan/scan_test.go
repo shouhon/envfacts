@@ -308,13 +308,14 @@ func TestLegacyAndArchitectureSpecificMetadata(t *testing.T) {
 }
 
 func TestUnknownShimNeverUsesInstalledVersion(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing", "tool.exe")
 	for _, tc := range []struct{ extension, metadata, code string }{
 		{".ps1", "", "unsupported_shim"},
 		{".exe", `path = "relative.exe"`, "unsupported_shim"},
 		{".exe", "", "unsupported_shim"},
-		{".exe", `path = "C:\missing\tool.exe"`, "unavailable_command_target"},
+		{".exe", `path = "` + missing + `"`, "unavailable_command_target"},
 	} {
-		t.Run(tc.code+tc.extension+tc.metadata, func(t *testing.T) {
+		t.Run(tc.code+tc.extension, func(t *testing.T) {
 			user, _, _ := environment(t)
 			install(t, user, "pkg", `{"version":"8","bin":"tool.exe"}`)
 			write(t, filepath.Join(user, "shims", "tool"+tc.extension), "throw '実行禁止'")
@@ -324,6 +325,11 @@ func TestUnknownShimNeverUsesInstalledVersion(t *testing.T) {
 			c := command(t, r, "tool")
 			if r.ExitCode() != 2 || !hasIssue(r, tc.code) || c.Status != "resolved" || c.Version != nil || c.ActualPath != nil {
 				t.Fatal("未確認のshimを確認済みにしています。")
+			}
+			if tc.code == "unavailable_command_target" && !slices.ContainsFunc(r.Issues, func(i Issue) bool {
+				return i.Code == tc.code && i.Stage == "resolve_target" && i.Reason == "not_found" && i.Source == c.Candidates[0].Path
+			}) {
+				t.Fatal("shimの参照先を出力せずに、実体の確認失敗を区別できません。")
 			}
 		})
 	}
@@ -424,5 +430,13 @@ func TestWindowsJunctionTargetsMatchInstalledVersion(t *testing.T) {
 	r = Scan([]string{"engine"}, false)
 	if r.ExitCode() != 0 || command(t, r, "engine").ActualPath == nil {
 		t.Fatal("PATHがjunctionの配下の場合に実体を確認できません。")
+	}
+	if err := os.Rename(version, version+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", current+";"+version)
+	r = Scan([]string{"engine"}, true)
+	if r.ExitCode() != 2 || r.Coverage.SearchPaths[0].Status != "incomplete" || r.Coverage.SearchPaths[1].Status != "absent" || !hasIssue(r, "unreadable_search_path") {
+		t.Fatal("参照先がなくなったジャンクションと存在しないPATHを混同しています。")
 	}
 }

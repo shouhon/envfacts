@@ -139,6 +139,16 @@ envfacts --version
 
 不足・差分と不完全が同時に起きた場合は `2` を優先します。引数が誤っていても、`--json` または `--json-summary` を認識できればJSONで説明します。
 
+### 制限付きの環境でPATHを調べる
+
+LLMからコマンドの所在を調べるときは、まず `envfacts scan --path-only --command git --json-summary` のように指定します。フォルダーやジャンクションの一覧は、現在の権限で取得します。
+
+`unreadable_search_path` で終了 `2` になっても、権限を上げて自動で再実行する必要はありません。要約の `issues` には失敗した段階（`stage`）、原因（`reason`）、取得できた場合はWindowsのエラー番号（`os_error`）が残ります。たとえば `open_directory`・`access_denied`・`5` は、探索先を開くときのアクセス拒否です。
+
+- `preferred_path` があれば、未読の場所はその候補より後です。ほかの候補が隠れている可能性は残ります。
+- `priority_unconfirmed: true` なら、見つかった候補より先に未読の場所があります。`candidates` にある先頭のファイルが優先されるとは限りません。
+- 未読の場所があるときの `not_found` は、読めた範囲での未検出です。未導入とは判断できません。
+
 ## 調査範囲と制限
 
 - 対象CLIの `--version`、Scoop・npm・uvの情報取得コマンドは実行しません。起動・認証・ネットワーク接続の可否は常に未確認です。

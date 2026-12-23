@@ -39,7 +39,8 @@
 | `packages[].version` / `version_source` / `version_reason` | 保存済みの導入版と根拠。不明なら `null` / `null` / 日本語の理由 |
 | `commands[].name` | 小文字化した探索名。拡張子を指定した場合はその拡張子も含む |
 | `commands[].status` | 読めた範囲に候補があれば `resolved`、なければ `not_found`。未読範囲は全体の状態・coverage・issuesで併せて判断する |
-| `preferred_path` / `actual_path` | 最優先の候補と確認できた実体。候補がなければ両方 `null`。shimが未対応なら候補を残し実体を `null` にする |
+| `preferred_path` / `actual_path` | 最優先の候補と確認できた実体。候補がないか優先順位が未確定なら両方 `null`。shimが未対応なら候補を残し実体を `null` にする |
+| `commands[].priority_unconfirmed` | 読めた最初の候補より前に未読の探索先がある場合だけ `true`。候補の `priority` は読めた範囲内の順位 |
 | `commands[].package_ids` | 探索名を公開する導入パッケージ。PATHから未検出でも保持する |
 | `candidates[].package_ids` | 実体を照合できた導入パッケージだけ。未確認なら空配列 |
 | `candidates[].priority` / `path_priority` / `extension_priority` | 全候補内・PATH内・拡張子内の優先順位を数値で明示。配列の並びだけを意味の根拠にしない |
@@ -63,7 +64,7 @@
 | `coverage.extensions` / `excluded` | 拡張子の探索順と対象外の範囲を保持 |
 | `package_count` | 詳細記録に含むパッケージ数。`packages` 一覧は省く。PATH限定の `0` は未調査であり、未導入を表さない |
 | `commands` / `invocation_status` | 詳細記録と同じ項目・意味・順序。候補・優先順位・関連パッケージの識別子・導入版・根拠・不明理由を残し、起動は常に `not_tested` |
-| `issue_count` / `issues` | 診断の総数と、同じ `code`・`message` ごとの `count`。コード・説明の順にソートし、個別の `source` は省く |
+| `issue_count` / `issues` | 診断の総数と、コード・説明・失敗段階・原因・OS番号が同じ診断の `count`。コード・説明の順にソートし、個別の `source` は省く |
 | `details_hint` | `--json` への切り替えと `--output` による詳細保存の案内 |
 
 標準出力はJSONオブジェクト1件です。標準エラーも同じ単位で診断を集約し、件数と詳細への案内を出します。終了コードは詳細出力と同じで、保存失敗や標準出力の失敗は `2`、引数の誤りは `64` です。`--json` との併用は引数エラーとして要約JSONを返します。`diff` では `--json-summary` を受け付けません。
@@ -87,6 +88,18 @@
 名前不足・PATHの読取不能・保存失敗と終了コードの対応は形式1と同じです。`invocation_status` も常に `not_tested` です。通常の全体調査や引数エラーのJSONは形式1を維持します。形式2の要約にも `scan_mode` と対象外を残し、`--output` は同じ形式2の詳細記録を保存します。
 
 ## 不完全な調査と保存
+
+Windowsでは一覧の取得に [FILE_LIST_DIRECTORY](https://learn.microsoft.com/en-us/windows/win32/fileio/file-access-rights-constants) を指定します。ジャンクションも元の名前で開きます。[CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) のディレクトリ用フラグを使い、追加の特権は有効にしません。参照先が消えたジャンクション自体が残っていれば、未読として扱います。
+
+探索先・候補・shimの読み取り失敗には次の診断を加えます。詳細と要約で同じ値を使い、APIの生のエラー文は記録しません。
+
+| 項目 | 値 |
+| --- | --- |
+| `stage` | `open_directory` は探索先を開く処理、`check_directory` は種類や存在の確認、`read_directory` は列挙、`check_candidate` は候補の確認、`read_shim` はshim情報の読み取り、`resolve_target` は実体の確認 |
+| `reason` | `access_denied`、`sharing_violation`、`not_directory`、`not_found`、`invalid_target`、`io_error` |
+| `os_error` | Windowsのエラー番号を取得できた場合だけ出す整数。例としてアクセス拒否は `5`、共有違反は `32` |
+
+未読の場所がある場合も、読めた範囲に候補があれば `resolved`、なければ `not_found` です。`priority_unconfirmed: true` のときは個々の候補を保持し、コマンドの `preferred_path`・`actual_path`・`version`・`version_source` はすべて `null` にします。最初の候補より後にだけ未読の場所がある場合、優先候補は保持します。いずれも全体は `incomplete`・終了2です。
 
 存在しない導入先・PATHのディレクトリは `absent` とし、読取不能と区別します。読取不能・破損・未対応形式は `issues` に残し、読める範囲の収集を続けます。明示した名前の不足だけなら `missing`、不足と不完全が併存すれば `incomplete` を優先します。外部CLIの導入版が分からないことだけでは収集失敗にしません。
 

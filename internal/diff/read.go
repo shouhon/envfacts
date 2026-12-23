@@ -185,6 +185,7 @@ func validRecord(r scan.Report, raw map[string]any) bool {
 		packages[p.ID] = p
 	}
 	names := map[string]bool{}
+	firstUnread := c.FirstUnreadPriority()
 	for i, command := range r.Commands {
 		if !fields(raw["commands"].([]any)[i], "name status preferred_path actual_path candidates package_ids version version_source version_reason invocation_status") ||
 			!scan.ValidCommandName(command.Name) || strings.ToLower(command.Name) != command.Name || names[command.Name] || command.InvocationStatus != "not_tested" ||
@@ -196,7 +197,7 @@ func validRecord(r scan.Report, raw map[string]any) bool {
 		}
 		names[command.Name] = true
 		if command.Status == "not_found" {
-			if len(command.Candidates) != 0 || command.PreferredPath != nil || command.ActualPath != nil || command.Version != nil {
+			if len(command.Candidates) != 0 || command.PriorityUnconfirmed || command.PreferredPath != nil || command.ActualPath != nil || command.Version != nil {
 				return false
 			}
 		} else if command.Status != "resolved" || len(command.Candidates) == 0 {
@@ -225,8 +226,16 @@ func validRecord(r scan.Report, raw map[string]any) bool {
 				return false
 			}
 			candidatePaths[pathKey(candidate.Path)], candidatePriorities[candidate.Priority] = true, true
-			if candidate.Priority == 1 && (!equalPath(command.PreferredPath, &candidate.Path) || !equalPath(command.ActualPath, candidate.ActualPath)) {
-				return false
+			if candidate.Priority == 1 {
+				if command.PriorityUnconfirmed {
+					if r.Status != "incomplete" || firstUnread == 0 || firstUnread >= candidate.PathPriority ||
+						command.PreferredPath != nil || command.ActualPath != nil || command.Version != nil {
+						return false
+					}
+				} else if !equalPath(command.PreferredPath, &candidate.Path) || !equalPath(command.ActualPath, candidate.ActualPath) {
+					// 旧版は先に未読の場所があっても、読めた先頭を記録していた。
+					return false
+				}
 			}
 		}
 		ordered := slices.Clone(command.Candidates)

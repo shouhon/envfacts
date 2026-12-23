@@ -1,7 +1,6 @@
 package scan
 
 import (
-	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -56,11 +55,11 @@ func (s *scanner) resolve(names []string) {
 		d := searchDirectory{coverage: SearchPath{Path: absolute, Priority: i + 1, Status: "complete"}, files: map[string]string{}}
 		entries, err := s.readDir(absolute)
 		switch {
-		case errors.Is(err, fs.ErrNotExist):
+		case directoryAbsent(err):
 			d.coverage.Status = "absent"
 		case err != nil:
 			d.coverage.Status = "incomplete"
-			s.report.AddIssue("unreadable_search_path", "PATHの探索先を読み取れませんでした。", absolute)
+			s.report.addPathIssue("unreadable_search_path", directoryStage(err), absolute, err)
 		default:
 			for _, entry := range entries {
 				if !entry.IsDir() {
@@ -71,6 +70,7 @@ func (s *scanner) resolve(names []string) {
 		s.report.Coverage.SearchPaths = append(s.report.Coverage.SearchPaths, d.coverage)
 		directories = append(directories, d)
 	}
+	firstUnread := s.report.Coverage.FirstUnreadPriority()
 	for _, name := range names {
 		c := Command{Name: name, Status: "not_found", Candidates: []Candidate{}, PackageIDs: []string{}, VersionReason: "PATHから実行ファイルを確認できませんでした。", InvocationStatus: "not_tested"}
 		commandName := name
@@ -110,9 +110,12 @@ func (s *scanner) resolve(names []string) {
 		if len(c.Candidates) > 0 {
 			c.Status = "resolved"
 			first := c.Candidates[0]
-			c.PreferredPath, c.ActualPath = &first.Path, first.ActualPath
-			c.VersionReason = "優先する候補の導入版を示すローカル情報がありません。"
-			if len(first.PackageIDs) == 1 {
+			c.PriorityUnconfirmed = firstUnread != 0 && firstUnread < first.PathPriority
+			if !c.PriorityUnconfirmed {
+				c.PreferredPath, c.ActualPath = &first.Path, first.ActualPath
+				c.VersionReason = "優先する候補の導入版を示すローカル情報がありません。"
+			}
+			if !c.PriorityUnconfirmed && len(first.PackageIDs) == 1 {
 				for _, p := range s.report.Packages {
 					if p.ID == first.PackageIDs[0] {
 						c.Version, c.VersionSource, c.VersionReason = p.Version, p.VersionSource, p.VersionReason
@@ -122,7 +125,12 @@ func (s *scanner) resolve(names []string) {
 		} else if s.report.Coverage.CommandSelection == "explicit" && s.report.Status != "incomplete" {
 			s.report.Status = "missing"
 		}
-		if s.report.Coverage.PathOnly() {
+		if c.PriorityUnconfirmed {
+			c.VersionReason = "先に調べるPATHに未読の場所があるため、優先する候補と導入版は未確認です。"
+			if s.report.Coverage.PathOnly() {
+				c.VersionReason += "導入台帳は調べていません。"
+			}
+		} else if s.report.Coverage.PathOnly() {
 			c.VersionReason = "PATHのみの調査では導入台帳を読まないため、導入元と導入版は未確認です。"
 		}
 		s.report.Commands = append(s.report.Commands, c)
@@ -131,17 +139,18 @@ func (s *scanner) resolve(names []string) {
 
 func (s *scanner) resolveCandidate(c *Candidate, name string) {
 	path := c.Path
+	if err := checkRegular(path); err != nil {
+		s.report.addPathIssue("unavailable_command_target", "check_candidate", path, err)
+		return
+	}
 	if s.report.Coverage.PathOnly() {
 		// 存在と通常ファイルであることだけを確認し、shim本文や導入情報は読まない。
-		if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
-			s.report.AddIssue("unavailable_command_target", "候補の実行ファイルを確認できませんでした。", path)
-			return
-		}
 		c.Resolution = "not_checked"
 		return
 	}
-	if _, err := physicalPath(path); err != nil {
-		s.report.AddIssue("unavailable_command_target", "候補の実行ファイルを確認できませんでした。", path)
+	actual, err := resolvedPath(path)
+	if err != nil {
+		s.report.addPathIssue("unavailable_command_target", "resolve_target", path, err)
 		return
 	}
 	isShim := false
@@ -159,7 +168,7 @@ func (s *scanner) resolveCandidate(c *Candidate, name string) {
 		source := strings.TrimSuffix(path, filepath.Ext(path)) + ".shim"
 		data, err := s.readFile(source)
 		if err != nil {
-			s.report.AddIssue("unreadable_shim", "Scoop shimの参照情報を読み取れませんでした。", source)
+			s.report.addPathIssue("unreadable_shim", "read_shim", source, err)
 			return
 		}
 		target, err := shimTarget(data)
@@ -167,12 +176,11 @@ func (s *scanner) resolveCandidate(c *Candidate, name string) {
 			s.report.AddIssue("unsupported_shim", "Scoop shimの参照情報が未対応の形式です。", source)
 			return
 		}
-		path = target
-	}
-	actual, err := physicalPath(path)
-	if err != nil {
-		s.report.AddIssue("unavailable_command_target", "候補の実体を確認できませんでした。起動確認は行っていません。", c.Path)
-		return
+		actual, err = physicalPath(target)
+		if err != nil {
+			s.report.addPathIssue("unavailable_command_target", "resolve_target", c.Path, err)
+			return
+		}
 	}
 	c.ActualPath, c.Resolution = &actual, "direct"
 	if isShim {

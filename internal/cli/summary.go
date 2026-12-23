@@ -49,6 +49,7 @@ type summaryIssue struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	Count   int    `json:"count"`
+	scan.PathDiagnostic
 }
 
 func summarize(r scan.Report) scanSummary {
@@ -74,14 +75,17 @@ func summarize(r scan.Report) scanSummary {
 			s.Coverage.SearchPathCounts.Incomplete++
 		}
 	}
-	// 情報源ごとの一覧を省き、同じコードと説明を持つ診断を件数でまとめる。
-	type issueKey struct{ code, message string }
-	counts := map[issueKey]int{}
+	if s.Coverage.SearchPathCounts.Incomplete > 0 {
+		s.DetailsHint = "未読のPATHがあります。priority_unconfirmed が true なら優先候補は未確定です。not_found は読めた範囲だけの結果です。" + summaryDetailsHint
+	}
+	// 情報源は省き、失敗した段階・原因・OS番号まで同じ診断だけをまとめる。
+	counts := map[summaryIssue]int{}
 	for _, issue := range r.Issues {
-		counts[issueKey{issue.Code, issue.Message}]++
+		counts[summaryIssue{Code: issue.Code, Message: issue.Message, PathDiagnostic: issue.PathDiagnostic}]++
 	}
 	for key, count := range counts {
-		s.Issues = append(s.Issues, summaryIssue{Code: key.code, Message: key.message, Count: count})
+		key.Count = count
+		s.Issues = append(s.Issues, key)
 	}
 	slices.SortFunc(s.Issues, func(a, b summaryIssue) int {
 		if c := strings.Compare(a.Code, b.Code); c != 0 {
@@ -98,7 +102,7 @@ func writeSummaryReport(r scan.Report, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "%s（%d件）: %s\n", issue.Code, issue.Count, issue.Message)
 	}
 	if len(s.Issues) > 0 {
-		fmt.Fprintln(stderr, summaryDetailsHint)
+		fmt.Fprintln(stderr, s.DetailsHint)
 	}
 	encoder := json.NewEncoder(stdout)
 	encoder.SetIndent("", "  ")

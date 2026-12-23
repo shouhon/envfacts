@@ -230,6 +230,27 @@ try {
     $pathHuman = Invoke-Product @('scan', '--path-only', '--command', 'alpha') 0
     Assert-Condition ($pathHuman.Out.Contains('指定名のPATH確認のみ') -and $pathHuman.Out.Contains('対象外:') -and $pathHuman.Out.Contains('環境全体の調査は行っていません')) '限定調査の通常表示で未調査範囲が分かりません。'
     $pathOriginal = $processEnvironment.PATH
+    # この検査で作った模擬導入先だけ、拡張属性の読み取りを拒否し、一覧の取得は許可する。
+    $limited = Get-Item -LiteralPath (Join-Path $userRoot 'apps/engine-package/1.2.3')
+    $junction = Join-Path $userRoot 'apps/engine-package/current'
+    $section = [Security.AccessControl.AccessControlSections]::Access
+    $acl = [IO.FileSystemAclExtensions]::GetAccessControl($limited, $section)
+    $originalAcl = $acl.GetSecurityDescriptorBinaryForm()
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($identity, 'ReadExtendedAttributes', 'Deny'))
+    try {
+        [IO.FileSystemAclExtensions]::SetAccessControl($limited, $acl)
+        $processEnvironment.PATH = $limited.FullName + ';' + $junction + ';' + (Join-Path $targets '存在しない場所')
+        $listed = Invoke-Product @('scan', '--path-only', '--command', 'engine', '--json') 0 'complete'
+        $candidates = $listed.Json.commands[0].candidates
+        Assert-Condition ($candidates.Count -eq 2 -and $candidates[0].path -ceq (Join-Path $limited.FullName 'engine.cmd') -and $candidates[1].path -ceq (Join-Path $junction 'engine.cmd')) '列挙できる通常のフォルダーまたはジャンクションの候補を失っています。'
+        Assert-Condition (($listed.Json.coverage.search_paths.status -join ',') -ceq 'complete,complete,absent') '列挙できる場所と存在しない場所の区別が不正です。'
+    }
+    finally {
+        $processEnvironment.PATH = $pathOriginal
+        $acl.SetSecurityDescriptorBinaryForm($originalAcl, $section)
+        [IO.FileSystemAclExtensions]::SetAccessControl($limited, $acl)
+    }
     $pathDenied = Join-Path $records 'PATHの列挙を拒否する項目'
     Write-Fixture $pathDenied '模擬の読取拒否'
     $pathLock = [IO.File]::Open($pathDenied, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
@@ -241,10 +262,32 @@ try {
             $unreadablePath = Invoke-Product @('scan', '--path-only', '--command', 'alpha', '--command', 'missing', $format) 2 'incomplete'
             Assert-Issue $unreadablePath 'unreadable_search_path'
             Assert-Condition (@($unreadablePath.Json.commands | Where-Object status -CEQ 'resolved').Count -eq 1 -and @($unreadablePath.Json.commands | Where-Object status -CEQ 'not_found').Count -eq 1) 'PATHの読取不能で既知の候補や名前不足を失っています。'
+            $failure = $unreadablePath.Json.issues[0]
+            Assert-Condition ($failure.stage -ceq 'open_directory' -and $failure.reason -ceq 'sharing_violation' -and $failure.os_error -eq 32) '詳細または要約で共有拒否の段階・原因・OS番号を確認できません。'
+            Assert-Condition ($unreadablePath.Json.commands[0].preferred_path -ceq $alpha.preferred_path) '後順位の読取不能で先頭の優先候補を失っています。'
         }
+        $processEnvironment.PATH = $pathDenied + ';' + $pathOriginal
+        $partialPath = Join-Path $records '先頭を読めないPATH.json'
+        $partialScan = Invoke-Product @('scan', '--command', 'alpha', '--json-summary', '--output', $partialPath) 2 'incomplete' $partialPath
+        $uncertain = $partialScan.Json.commands[0]
+        Assert-Condition ($partialScan.Json.details_hint.Contains('priority_unconfirmed') -and $partialScan.Json.details_hint.Contains('not_found')) '要約だけでは未読範囲の影響が分かりません。'
+        Assert-Condition ($uncertain.priority_unconfirmed -and $null -eq $uncertain.preferred_path -and $null -eq $uncertain.actual_path -and $null -eq $uncertain.version -and $null -eq $uncertain.version_source) '先に未読のPATHがあるのに後順位の候補や導入版を確定しています。'
+        Assert-Condition ($uncertain.candidates.Count -eq 3 -and $uncertain.candidates[0].actual_path -ceq $alpha.actual_path) '優先順位が未確定のときに候補ごとの情報を失っています。'
+        $partialHuman = Invoke-Product @('scan', '--path-only', '--command', 'alpha', '--command', 'missing') 2
+        Assert-Condition ($partialHuman.Out.Contains('優先候補は未確定') -and $partialHuman.Out.Contains('読めた範囲では未検出')) '通常表示で未読範囲が候補と未検出に与える影響を判断できません。'
+        $comparison = Compare-Records $partialPath $partialPath 2 'incomplete'
+        Assert-Issue $comparison 'incomplete_record'
+        Assert-Condition (-not $comparison.Json.coverage.common.resolution_comparable -and $comparison.Json.changes.Count -eq 0) '未確認の優先順位を比較済みとしています。'
     }
     finally { $pathLock.Dispose(); $lockedPath = ''; $processEnvironment.PATH = $pathOriginal }
     Assert-Condition ([IO.File]::ReadAllText($pathDenied) -ceq '模擬の読取拒否') 'PATHの読取拒否の確認で入力を変更しています。'
+    try {
+        $processEnvironment.PATH = $pathDenied
+        $nonDirectory = Invoke-Product @('scan', '--path-only', '--command', 'alpha', '--json') 2 'incomplete'
+        $kind = $nonDirectory.Json.issues[0]
+        Assert-Condition ($kind.stage -ceq 'check_directory' -and $kind.reason -ceq 'not_directory' -and -not $kind.ContainsKey('os_error')) '通常ファイルを空のディレクトリやOSのパス不存在と誤認しています。'
+    }
+    finally { $processEnvironment.PATH = $pathOriginal }
     try {
         $processEnvironment.PATH = (Join-Path $globalRoot 'shims') + ';' + $external + ';' + (Join-Path $userRoot 'shims')
         $pathPriorityRecord = Join-Path $records 'PATH限定の優先順変更.json'

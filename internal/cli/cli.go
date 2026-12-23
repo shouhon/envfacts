@@ -34,6 +34,8 @@ scanのオプション:
   限定記録（形式2）どうしはPATHの候補・優先順を比較する。全体調査の完了ではない。
   全体記録（形式1）との比較は共通のPATH範囲だけを扱い、不完全（終了2）とする。
   --jsonと--json-summaryは併用できない。要約でも--outputは詳細記録を保存する。
+  PATHを読めない場合も終了2で候補を残す。先に未読の場所があれば優先候補は未確定。
+  アクセス拒否は権限を自動で上げず、issues の stage・reason・os_error を確認する。
 
 diffのオプション:
   --before <記録>      比較前のscan JSON記録
@@ -183,10 +185,16 @@ func writeReport(r scan.Report, jsonOutput, summaryOutput bool, stdout, stderr i
 		} else {
 			fmt.Fprintf(&text, "調査: %s\n導入パッケージ: %d件、対象コマンド: %d件\n", status, len(r.Packages), len(r.Commands))
 		}
+		hasUnread := r.Coverage.FirstUnreadPriority() != 0
 		for _, c := range r.Commands {
-			if c.PreferredPath == nil {
+			switch {
+			case c.PriorityUnconfirmed:
+				fmt.Fprintf(&text, "%s: 優先候補は未確定（読めた範囲の先頭は%s、候補%d件）\n", c.Name, c.Candidates[0].Path, len(c.Candidates))
+			case c.PreferredPath == nil && hasUnread:
+				fmt.Fprintf(&text, "%s: 読めた範囲では未検出（未読のPATHあり）\n", c.Name)
+			case c.PreferredPath == nil:
 				fmt.Fprintf(&text, "%s: PATHから未検出\n", c.Name)
-			} else {
+			default:
 				version := "版不明"
 				if c.Version != nil {
 					version = *c.Version

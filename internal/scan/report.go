@@ -29,6 +29,17 @@ type Coverage struct {
 // PathOnly は導入台帳と候補の実体を調べない限定範囲かを示す。
 func (c Coverage) PathOnly() bool { return c.ScanMode == "path_only" }
 
+// FirstUnreadPriority は最初に列挙できなかったPATHの位置を返す。未読がなければ0。
+func (c Coverage) FirstUnreadPriority() int {
+	first := 0
+	for _, path := range c.SearchPaths {
+		if path.Status == "incomplete" && (first == 0 || path.Priority < first) {
+			first = path.Priority
+		}
+	}
+	return first
+}
+
 type Root struct {
 	Scope  string `json:"scope"`
 	Path   string `json:"path"`
@@ -57,16 +68,17 @@ type Package struct {
 }
 
 type Command struct {
-	Name             string      `json:"name"`
-	Status           string      `json:"status"`
-	PreferredPath    *string     `json:"preferred_path"`
-	ActualPath       *string     `json:"actual_path"`
-	Candidates       []Candidate `json:"candidates"`
-	PackageIDs       []string    `json:"package_ids"`
-	Version          *string     `json:"version"`
-	VersionSource    *string     `json:"version_source"`
-	VersionReason    string      `json:"version_reason"`
-	InvocationStatus string      `json:"invocation_status"`
+	Name                string      `json:"name"`
+	Status              string      `json:"status"`
+	PreferredPath       *string     `json:"preferred_path"`
+	PriorityUnconfirmed bool        `json:"priority_unconfirmed,omitempty"`
+	ActualPath          *string     `json:"actual_path"`
+	Candidates          []Candidate `json:"candidates"`
+	PackageIDs          []string    `json:"package_ids"`
+	Version             *string     `json:"version"`
+	VersionSource       *string     `json:"version_source"`
+	VersionReason       string      `json:"version_reason"`
+	InvocationStatus    string      `json:"invocation_status"`
 }
 
 type Candidate struct {
@@ -83,6 +95,14 @@ type Issue struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	Source  string `json:"source"`
+	PathDiagnostic
+}
+
+// PathDiagnostic は情報源を省いた要約にも残す。OSの例外文やリンク先は含めない。
+type PathDiagnostic struct {
+	Stage   string `json:"stage,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	OSError uint32 `json:"os_error,omitempty"`
 }
 
 // NewReport は情報源を読み取らずに空の記録を作る。引数エラーにも使用する。

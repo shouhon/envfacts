@@ -1,11 +1,14 @@
 package scan
 
 import (
+	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -38,6 +41,53 @@ func TestPathOnlySkipsScoopAndPreservesCandidates(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, snapshot(t, filepath.Dir(user))) || !reflect.DeepEqual(envBefore, os.Environ()) {
 		t.Fatal("限定調査がファイルまたは環境設定を変更しています。")
+	}
+}
+
+func TestUnreadablePathBeforeAndAfterCandidates(t *testing.T) {
+	_, _, first := environment(t)
+	later := filepath.Join(filepath.Dir(first), "後順位")
+	blocked := filepath.Join(filepath.Dir(first), "未読")
+	write(t, filepath.Join(first, "early.exe"), "実行禁止")
+	write(t, filepath.Join(later, "late.exe"), "実行禁止")
+	t.Setenv("PATH", first+";"+blocked+";"+later)
+	for _, tc := range []struct {
+		op, stage, reason string
+		err               error
+		number            uint32
+	}{
+		{"open", "open_directory", "access_denied", fs.ErrPermission, 0},
+		{"GetFileInformationByHandleEx", "read_directory", "sharing_violation", syscall.Errno(32), 32},
+		{"readdir", "read_directory", "not_found", fs.ErrNotExist, 0},
+		{"open", "open_directory", "io_error", syscall.Errno(53), 53},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			r := NewReport("scan")
+			r.SchemaVersion, r.Coverage.ScanMode = 2, "path_only"
+			s := scanner{report: r, readDir: func(path string) ([]os.DirEntry, error) {
+				if path == blocked {
+					return nil, &fs.PathError{Op: tc.op, Path: "fixture-secret", Err: fmt.Errorf("fixture-secret: %w", tc.err)}
+				}
+				return os.ReadDir(path)
+			}}
+			r = s.scan([]string{"early", "late"})
+			if r.ExitCode() != 2 || len(r.Issues) != 1 || r.Coverage.SearchPaths[1].Status != "incomplete" {
+				t.Fatalf("未読の場所を見落としています: %+v", r.Issues)
+			}
+			i := r.Issues[0]
+			if i.Code != "unreadable_search_path" || i.Source != blocked || i.Stage != tc.stage || i.Reason != tc.reason || i.OSError != tc.number {
+				t.Fatalf("診断の分類が不正です: %+v", i)
+			}
+			data, err := json.Marshal(i)
+			if err != nil || strings.Contains(string(data), "fixture-secret") || (tc.number == 0 && strings.Contains(string(data), "os_error")) {
+				t.Fatal("生のエラー情報または取得できなかったOS番号を記録しています。")
+			}
+			early, late := command(t, r, "early"), command(t, r, "late")
+			if early.PreferredPath == nil || early.PriorityUnconfirmed || !late.PriorityUnconfirmed || late.PreferredPath != nil ||
+				late.Status != "resolved" || len(late.Candidates) != 1 || late.Candidates[0].PathPriority != 3 || late.Candidates[0].Resolution != "not_checked" {
+				t.Fatal("読めた候補と確定できる優先順位を区別できていません。")
+			}
+		})
 	}
 }
 

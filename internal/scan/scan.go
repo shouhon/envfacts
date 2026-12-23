@@ -21,7 +21,7 @@ type installedBin struct {
 
 // Scan はローカル情報を読むだけで、対象コマンドや管理ツールを実行しない。
 func Scan(names []string, pathOnly bool) Report {
-	s := scanner{report: NewReport("scan"), readFile: os.ReadFile, readDir: os.ReadDir}
+	s := scanner{report: NewReport("scan"), readFile: os.ReadFile, readDir: readDirectory}
 	if pathOnly {
 		s.report.SchemaVersion = 2
 		s.report.Coverage.ScanMode = "path_only"
@@ -65,13 +65,20 @@ func samePath(a, b string) bool {
 	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
 }
 
-func physicalPath(path string) (string, error) {
+func checkRegular(path string) error {
 	info, err := os.Stat(path)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if !info.Mode().IsRegular() {
-		return "", fs.ErrInvalid
+		return fs.ErrInvalid
+	}
+	return nil
+}
+
+func physicalPath(path string) (string, error) {
+	if err := checkRegular(path); err != nil {
+		return "", err
 	}
 	return resolvedPath(path)
 }
