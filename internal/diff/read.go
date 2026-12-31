@@ -186,6 +186,7 @@ func validRecord(r scan.Report, raw map[string]any) bool {
 	}
 	names := map[string]bool{}
 	firstUnread := c.FirstUnreadPriority()
+	hasNotFound := false
 	for i, command := range r.Commands {
 		if !fields(raw["commands"].([]any)[i], "name status preferred_path actual_path candidates package_ids version version_source version_reason invocation_status") ||
 			!scan.ValidCommandName(command.Name) || strings.ToLower(command.Name) != command.Name || names[command.Name] || command.InvocationStatus != "not_tested" ||
@@ -197,6 +198,7 @@ func validRecord(r scan.Report, raw map[string]any) bool {
 		}
 		names[command.Name] = true
 		if command.Status == "not_found" {
+			hasNotFound = true
 			if len(command.Candidates) != 0 || command.PriorityUnconfirmed || command.PreferredPath != nil || command.ActualPath != nil || command.Version != nil {
 				return false
 			}
@@ -246,6 +248,9 @@ func validRecord(r scan.Report, raw map[string]any) bool {
 				return false
 			}
 		}
+	}
+	if c.CommandSelection == "explicit" && r.Status != "incomplete" && (r.Status == "missing") != hasNotFound {
+		return false
 	}
 	expectedNames := slices.Clone(c.RequestedCommands)
 	if c.CommandSelection == "scoop" {

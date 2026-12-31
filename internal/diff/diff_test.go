@@ -199,10 +199,58 @@ func TestUnknownVersionsAreNotConfirmedEqualOrChanged(t *testing.T) {
 	}
 }
 
+func TestExplicitCommandStatusConsistency(t *testing.T) {
+	full := fixture(t)
+	full.Coverage.CommandSelection = "explicit"
+	full.Coverage.RequestedCommands = []string{"alpha", "beta"}
+	for _, tc := range []struct {
+		name string
+		all  scan.Report
+	}{
+		{"全体調査", full},
+		{"PATH限定", pathOnlyFixture(t, full)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			all := tc.all
+			partial := clone(t, all)
+			partial.Status = "missing"
+			partial.Commands[1] = scan.Command{
+				Name: "beta", Status: "not_found", Candidates: []scan.Candidate{}, PackageIDs: []string{},
+				VersionReason: "PATHから未検出です。", InvocationStatus: "not_tested",
+			}
+			if r := compare(t, partial, partial); r.ExitCode() != 0 || r.Status != "unchanged" {
+				t.Fatalf("同じ不足を差分と判定しました: %+v", r)
+			}
+			if r := compare(t, all, partial); r.ExitCode() != 1 || r.Status != "changed" || !change(r, "removed", "candidate", "") {
+				t.Fatalf("候補の消失を検出できません: %+v", r)
+			}
+			for _, pair := range []struct {
+				valid scan.Report
+				wrong string
+			}{{all, "missing"}, {partial, "complete"}} {
+				conflict := pair.valid
+				conflict.Status = pair.wrong
+				for i, r := range []diff.Report{compare(t, conflict, pair.valid), compare(t, pair.valid, conflict)} {
+					if r.ExitCode() != 2 || !issue(r, "invalid_record") || len(r.Changes) != 0 ||
+						(r.Coverage.Before == nil) != (i == 0) || (r.Coverage.After == nil) != (i == 1) {
+						t.Errorf("%d番目の記録を %s に変えた比較結果: %s, issues=%v", i+1, pair.wrong, r.Status, r.Issues)
+					}
+				}
+				incomplete := pair.valid
+				incomplete.Status = "incomplete"
+				if r := compare(t, incomplete, incomplete); r.ExitCode() != 2 || !issue(r, "incomplete_record") || issue(r, "invalid_record") {
+					t.Errorf("不完全な調査を正しく扱えません: %+v", r)
+				}
+			}
+		})
+	}
+}
+
 func TestDifferentSelectionsOnlyCompareSharedCommands(t *testing.T) {
 	a := fixture(t)
 	a.Coverage.CommandSelection, a.Coverage.RequestedCommands = "explicit", []string{"alpha", "beta"}
 	b := clone(t, a)
+	b.Status = "missing"
 	b.Coverage.RequestedCommands = []string{"beta", "missing"}
 	b.Commands = []scan.Command{b.Commands[1], {Name: "missing", Status: "not_found", Candidates: []scan.Candidate{}, PackageIDs: []string{}, VersionReason: "PATHから未検出です。", InvocationStatus: "not_tested"}}
 	b.Packages[0].Version = ptr("2.0")
